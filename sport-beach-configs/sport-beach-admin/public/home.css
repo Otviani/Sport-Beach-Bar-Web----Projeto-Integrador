@@ -51,9 +51,16 @@ img {
    Layout geral
 --------------------------------------------------------- */
 
+/* O layout ocupa exatamente a tela: o menu lateral fica parado
+   e só o painel de conteúdo (.main) rola. */
+body:has(.app) {
+  overflow: hidden;
+}
+
 .app {
+  position: fixed;
+  inset: 0;
   display: flex;
-  min-height: 100vh;
 }
 
 /* ---------------------------------------------------------
@@ -69,6 +76,7 @@ img {
   flex-direction: column;
   align-items: center;
   gap: 36px;
+  overflow-y: auto; /* só rola se o menu for maior que a tela (ex.: celular deitado) */
 }
 
 .sidebar__logo {
@@ -145,7 +153,9 @@ img {
 .main {
   flex: 1;
   position: relative;
-  min-height: 100vh;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
   background-image:
     linear-gradient(180deg, rgba(18, 36, 43, 0.55) 0%, rgba(18, 36, 43, 0.82) 78%),
     url('assets/background.jpg');
@@ -195,10 +205,10 @@ img {
   font-family: 'Nunito Sans', sans-serif;
   font-weight: 600;
   font-size: clamp(1.05rem, 1.6vw, 1.3rem);
-  border-left: 3px solid var(--sunset-orange);
-  padding: 10px;
   color: var(--white);
   margin: 0 0 48px;
+  border-left: 3px var(--sunset-orange) solid;
+  padding-left: 14px;
 }
 
 .page-title {
@@ -308,39 +318,90 @@ img {
 --------------------------------------------------------- */
 
 @media (max-width: 780px) {
+  /* Celular: cabeçalho com logo + nome no topo, menu em barra de ícones embaixo
+     (como em um app). O <aside> "some" do layout para que a logo, o menu e o
+     conteúdo virem blocos da mesma coluna. */
   .app {
     flex-direction: column;
   }
 
   .sidebar {
+    display: contents;
+  }
+
+  /* Cabeçalho */
+  .sidebar__logo {
+    order: 0;
+    flex-shrink: 0;
+    width: 100%;
+    height: auto;
+    border-radius: 0;
+    box-shadow: none;
+    overflow: visible;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: linear-gradient(180deg, var(--night) 0%, var(--lagoon-dark) 100%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .sidebar__logo img {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--sand-dim);
+  }
+
+  .sidebar__logo::after {
+    content: 'Sport Beach Bar';
+    font-family: 'Baloo 2', sans-serif;
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: var(--sand);
+  }
+
+  /* Conteúdo no meio */
+  .main {
+    order: 1;
+  }
+
+  /* Menu embaixo */
+  .sidebar__nav {
+    order: 2;
+    flex-shrink: 0;
     width: 100%;
     flex-direction: row;
-    align-items: center;
     justify-content: space-between;
-    padding: 16px 18px;
-    gap: 16px;
-  }
-
-  .sidebar__logo {
-    width: 56px;
-    height: 56px;
-  }
-
-  .sidebar__nav {
-    flex-direction: row;
-    flex: 1;
-    justify-content: flex-end;
-    gap: 8px;
+    gap: 4px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--night);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
   }
 
   .nav-btn {
-    width: auto;
-    padding: 10px 14px;
-    font-size: 0.88rem;
+    flex: 1;
+    min-width: 0;
+    justify-content: center;
+    padding: 10px 0;
+    background: transparent;
+    border-color: transparent;
   }
 
+  .nav-btn__icon {
+    font-size: 1.4rem;
+  }
+
+  /* O texto continua disponível para leitores de tela, só não aparece */
   .nav-btn__label {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
   .sidebar__footer {
@@ -348,7 +409,7 @@ img {
   }
 
   .page-content {
-    padding: 40px 20px 60px;
+    padding: 32px 20px 48px;
   }
 }
 
