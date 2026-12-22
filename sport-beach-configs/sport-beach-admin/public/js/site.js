@@ -133,6 +133,9 @@ async function loadLocation(addressId, descriptionId, mapId) {
         .addTo(map)
         .bindPopup(escapeHtml(location.address))
         .openPopup();
+
+      // O mapa muda de largura quando o menu lateral abre/recolhe
+      new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
     }
   } catch (e) {
     const mapEl = document.getElementById(mapId);

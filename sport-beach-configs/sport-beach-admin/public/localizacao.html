@@ -7,11 +7,28 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="localizacao.css" />
   <link rel="icon" href="./assets/favicon.ico">
+  <script src="js/menu.js"></script>
 </head>
 <body class="page--localizacao">
   <div class="app">
 
-    <aside class="sidebar">
+    <!-- Cabeçalho do celular: 3 barrinhas que abrem o menu em gaveta -->
+    <header class="topbar">
+      <button class="topbar__menu" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu">
+        <span class="topbar__bars" aria-hidden="true"></span>
+      </button>
+      <img class="topbar__logo" src="assets/logo.jpeg" alt="" />
+      <span class="topbar__name">Sport Beach Bar</span>
+    </header>
+
+    <div class="menu-overlay"></div>
+
+    <aside class="sidebar" id="menu">
+      <button class="sidebar__collapse" type="button" aria-label="Recolher menu" title="Recolher menu" aria-expanded="true" aria-controls="menu">
+        <span class="sidebar__chevron" aria-hidden="true"></span>
+      </button>
+      <button class="sidebar__close" type="button" aria-label="Fechar menu">✕</button>
+
       <div class="sidebar__logo">
         <img src="assets/logo.jpeg" alt="Logo Spot Beach Bar" />
       </div>
