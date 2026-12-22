@@ -1,4 +1,4 @@
-# Spot Beach Bar — site + painel do administrador
+# Sport Beach Bar — site + painel do administrador
 
 Este projeto tem duas partes:
 
@@ -71,9 +71,7 @@ O painel tem 6 abas, na mesma ordem da barra lateral do site:
 - **Início**: fotos do espaço (deck, área dos shows, etc.) com título e
   descrição — isso é o que aparece na página inicial.
 - **Pratos** / **Bebidas**: nome, descrição, preço e imagem.
-- **Esportes e Lazer**: marque os dias em que a quadra fica disponível e
-  escreva o horário de cada um (ex: "14h às 22h"). Dias desmarcados aparecem
-  como "Fechada" no site.
+- **Esportes e Lazer**: aba responsável por adicionar fotos do espaço de lazer e quadra de areia poliesportiva, esportes que podem ser praticados e dimensões reais da quadra, tudo isso disponível no site público do Sport Beach Bar.
 - **Shows e Eventos**: nome do evento, quem vai se apresentar, data e
   imagem/cartaz.
 - **Localização**: endereço (texto), latitude/longitude e uma descrição
@@ -99,37 +97,57 @@ visitando o site tenha internet (o servidor em si continua rodando local).
 
 ## 7. Sobre o banco de dados
 
-Por enquanto os dados ficam num arquivo `data/db.json` — simples e não exige
-instalar nenhum servidor de banco. Se no futuro vocês quiserem migrar para
-MySQL (por exemplo, reaproveitando a mesma estrutura do sistema contábil),
-basta reescrever as funções `readDb`/`writeDb` em `db.js`; as rotas da API em
-`server.js` continuam iguais.
+Para esta aplicação, optamos por utilizar o banco de dados MySQL 
+com a ferramenta de gerenciamento DBeaver, onde serão armazenados todos os dados
+de maneira segura e prática a partir de um arquivo `db.js` que cria a conexão com 
+variáveis guardadas em um arquivo `.env`, a partir disso, tabelas são criadas 
+para o armazenamento dos dados pelo script sql gerado pelo `db.js`, além de todas as 
+regras e consultas feitas no banco como INSERT, SELECT, UPDATE, etc.
 
-## 8. Estrutura de pastas
+## 8. Estrutura de tabelas
 
-```
-spot-beach-admin/
-├── server.js              → servidor Express e rotas da API
-├── db.js                  → leitura/escrita do "banco" (data/db.json)
-├── scripts/
-│   └── set-admin-password.js
-├── data/
-│   └── db.json             → criado automaticamente
-├── uploads/                → imagens enviadas pelo admin (criado automaticamente)
-└── public/
-    ├── index.html + styles.css              → Início (galeria do espaço)
-    ├── pratos.html + pratos.css
-    ├── bebidas.html + bebidas.css
-    ├── esportes_lazer.html + esportes_lazer.css
-    ├── shows_eventos.html + shows_eventos.css
-    ├── localizacao.html + localizacao.css
-    ├── assets/logo.jpeg
-    ├── js/site.js           → busca os dados na API para as páginas públicas
-    └── admin/
-        ├── admin.html        → as 6 abas do painel
-        ├── admin.css
-        └── admin.js          → login, listar, criar, editar e excluir
-```
+`CREATE TABLE IF NOT EXISTS items (
+    id           VARCHAR(36)  NOT NULL PRIMARY KEY,
+    category     VARCHAR(20)  NOT NULL,
+    name         VARCHAR(150) NOT NULL,
+    description  TEXT         NULL,
+    price        VARCHAR(20)  NOT NULL DEFAULT '',
+    image        VARCHAR(255) NULL,
+    created_at   DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    INDEX idx_items_category (category)
+  ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS shows (
+    id           VARCHAR(36)  NOT NULL PRIMARY KEY,
+    title        VARCHAR(150) NOT NULL,
+    artist       VARCHAR(150) NOT NULL,
+    show_date    DATE         NOT NULL,
+    image        VARCHAR(255) NULL,
+    created_at   DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    INDEX idx_shows_date (show_date)
+  ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS court_dimensions (
+    id           TINYINT      NOT NULL PRIMARY KEY,
+    length_m     DOUBLE       NOT NULL,
+    width_m      DOUBLE       NOT NULL
+  ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS sports (
+    id           VARCHAR(36)  NOT NULL PRIMARY KEY,
+    emoji        VARCHAR(16)  NOT NULL DEFAULT '',
+    name         VARCHAR(100) NOT NULL,
+    description  VARCHAR(255) NOT NULL DEFAULT '',
+    created_at   DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+  ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS location_info (
+    id           TINYINT      NOT NULL PRIMARY KEY,
+    address      VARCHAR(255) NOT NULL,
+    lat          DOUBLE       NOT NULL,
+    lng          DOUBLE       NOT NULL,
+    description  TEXT         NULL
+  ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
 
 ## 9. Publicando o site (hospedagem)
 
