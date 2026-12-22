@@ -17,6 +17,7 @@
   --white: #ffffff;
 
   --sidebar-w: 250px;
+  --sidebar-w-collapsed: 84px;
   --radius-btn: 20px;
   --transition-btn: 0.5s ease;
 }
@@ -76,12 +77,18 @@ body:has(.app) {
   flex-direction: column;
   align-items: center;
   gap: 36px;
+  position: relative;
+  transition: width 0.3s ease;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+  overflow-x: hidden;
   overflow-y: auto; /* só rola se o menu for maior que a tela (ex.: celular deitado) */
 }
 
 .sidebar__logo {
   width: 128px;
   height: 128px;
+  flex-shrink: 0;
   border-radius: 50%;
   overflow: hidden;
   box-shadow: 0 0 0 4px var(--sand-dim), 0 8px 20px rgba(0, 0, 0, 0.35);
@@ -122,6 +129,13 @@ body:has(.app) {
 
 .nav-btn__icon {
   font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+/* Largura fixa: o texto não quebra em outras linhas enquanto o menu abre/recolhe */
+.nav-btn__label {
+  width: 136px;
+  flex-shrink: 0;
 }
 
 .nav-btn:hover,
@@ -144,6 +158,98 @@ body:has(.app) {
   font-size: 0.75rem;
   color: rgba(250, 243, 228, 0.5);
   text-align: center;
+}
+
+/* Botões do menu: recolher (computador) e fechar (celular) */
+.sidebar__collapse,
+.sidebar__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 1rem;
+  color: var(--sand);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.sidebar__collapse:hover,
+.sidebar__close:hover {
+  background-color: var(--sunset-orange);
+}
+
+.sidebar__collapse:focus-visible,
+.sidebar__close:focus-visible,
+.topbar__menu:focus-visible {
+  outline: 2px solid var(--sand);
+  outline-offset: 2px;
+}
+
+.sidebar__chevron {
+  width: 9px;
+  height: 9px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateX(2px) rotate(45deg);
+}
+
+/* Só aparecem no celular (ver "Responsivo") */
+.sidebar__close,
+.topbar,
+.menu-overlay {
+  display: none;
+}
+
+/* Menu recolhido no computador: só os ícones.
+   A classe .menu-collapsed é ligada/desligada em js/menu.js. */
+@media (min-width: 781px) {
+  .menu-collapsed .sidebar {
+    width: var(--sidebar-w-collapsed);
+    padding: 12px 14px 40px;
+    gap: 24px;
+  }
+
+  .menu-collapsed .sidebar__collapse {
+    position: static;
+  }
+
+  .menu-collapsed .sidebar__chevron {
+    transform: translateX(-2px) rotate(-135deg);
+  }
+
+  .menu-collapsed .sidebar__logo {
+    width: 52px;
+    height: 52px;
+    box-shadow: 0 0 0 2px var(--sand-dim);
+  }
+
+  .menu-collapsed .nav-btn {
+    justify-content: center;
+    padding: 14px 0;
+  }
+
+  /* O texto continua disponível para leitores de tela, só não aparece */
+  .menu-collapsed .nav-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .menu-collapsed .sidebar__footer {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------
@@ -318,94 +424,133 @@ body:has(.app) {
 --------------------------------------------------------- */
 
 @media (max-width: 780px) {
-  /* Celular: cabeçalho com logo + nome no topo, menu em barra de ícones embaixo
-     (como em um app). O <aside> "some" do layout para que a logo, o menu e o
-     conteúdo virem blocos da mesma coluna. */
+  /* Celular: cabeçalho com as 3 barrinhas no canto superior esquerdo.
+     O menu vira uma gaveta que desliza da esquerda por cima da página.
+     A classe .menu-open é ligada/desligada em js/menu.js. */
   .app {
     flex-direction: column;
   }
 
-  .sidebar {
-    display: contents;
-  }
-
   /* Cabeçalho */
-  .sidebar__logo {
-    order: 0;
+  .topbar {
     flex-shrink: 0;
-    width: 100%;
-    height: auto;
-    border-radius: 0;
-    box-shadow: none;
-    overflow: visible;
     display: flex;
     align-items: center;
-    justify-content: center;
     gap: 12px;
-    padding: 10px 16px;
+    padding: 8px 12px;
     background: linear-gradient(180deg, var(--night) 0%, var(--lagoon-dark) 100%);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
 
-  .sidebar__logo img {
+  .topbar__menu {
     width: 44px;
     height: 44px;
-    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--sand);
+    background: transparent;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+
+  .topbar__bars,
+  .topbar__bars::before,
+  .topbar__bars::after {
+    display: block;
+    width: 24px;
+    height: 3px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+
+  .topbar__bars {
+    position: relative;
+  }
+
+  .topbar__bars::before,
+  .topbar__bars::after {
+    content: '';
+    position: absolute;
+    left: 0;
+  }
+
+  .topbar__bars::before { top: -8px; }
+  .topbar__bars::after { top: 8px; }
+
+  .topbar__logo {
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
+    object-fit: cover;
     box-shadow: 0 0 0 2px var(--sand-dim);
   }
 
-  .sidebar__logo::after {
-    content: 'Sport Beach Bar';
+  .topbar__name {
     font-family: 'Baloo 2', sans-serif;
     font-weight: 700;
     font-size: 1.15rem;
     color: var(--sand);
   }
 
-  /* Conteúdo no meio */
-  .main {
-    order: 1;
+  /* Gaveta (z-index acima dos controles do mapa, que vão até 1000) */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2001;
+    width: min(280px, 84vw);
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    gap: 28px;
+    transform: translateX(-100%);
+    visibility: hidden; /* fechada, não recebe foco do teclado */
+    transition: transform 0.3s ease, visibility 0.3s;
   }
 
-  /* Menu embaixo */
-  .sidebar__nav {
-    order: 2;
-    flex-shrink: 0;
-    width: 100%;
-    flex-direction: row;
-    justify-content: space-between;
-    gap: 4px;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
-    background: var(--night);
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  .menu-open .sidebar {
+    transform: none;
+    visibility: visible;
+    box-shadow: 8px 0 30px rgba(0, 0, 0, 0.45);
   }
 
-  .nav-btn {
-    flex: 1;
-    min-width: 0;
-    justify-content: center;
-    padding: 10px 0;
-    background: transparent;
-    border-color: transparent;
+  .sidebar__logo {
+    width: 96px;
+    height: 96px;
   }
 
-  .nav-btn__icon {
-    font-size: 1.4rem;
-  }
-
-  /* O texto continua disponível para leitores de tela, só não aparece */
   .nav-btn__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+    width: auto;
+    flex-shrink: 1;
   }
 
-  .sidebar__footer {
+  .sidebar__collapse {
     display: none;
+  }
+
+  .sidebar__close {
+    display: flex;
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Fundo escurecido: tocar nele fecha o menu */
+  .menu-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s ease, visibility 0.3s;
+  }
+
+  .menu-open .menu-overlay {
+    opacity: 1;
+    visibility: visible;
   }
 
   .page-content {
@@ -417,6 +562,8 @@ body:has(.app) {
 @media (prefers-reduced-motion: reduce) {
   .page-content,
   .attraction-card,
+  .sidebar,
+  .menu-overlay,
   .nav-btn {
     animation: none !important;
     transition: none !important;
