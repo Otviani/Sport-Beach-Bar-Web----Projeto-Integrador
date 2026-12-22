@@ -17,6 +17,7 @@
   --white: #ffffff;
 
   --sidebar-w: 250px;
+  --sidebar-w-collapsed: 84px;
   --radius-btn: 20px;
   --transition-btn: 0.5s ease;
 }
@@ -51,9 +52,16 @@ img {
    Layout geral
 --------------------------------------------------------- */
 
+/* O layout ocupa exatamente a tela: o menu lateral fica parado
+   e só o painel de conteúdo (.main) rola. */
+body:has(.app) {
+  overflow: hidden;
+}
+
 .app {
+  position: fixed;
+  inset: 0;
   display: flex;
-  min-height: 100vh;
 }
 
 /* ---------------------------------------------------------
@@ -69,11 +77,18 @@ img {
   flex-direction: column;
   align-items: center;
   gap: 36px;
+  position: relative;
+  transition: width 0.3s ease;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+  overflow-x: hidden;
+  overflow-y: auto; /* só rola se o menu for maior que a tela (ex.: celular deitado) */
 }
 
 .sidebar__logo {
   width: 128px;
   height: 128px;
+  flex-shrink: 0;
   border-radius: 50%;
   overflow: hidden;
   box-shadow: 0 0 0 4px var(--sand-dim), 0 8px 20px rgba(0, 0, 0, 0.35);
@@ -114,6 +129,13 @@ img {
 
 .nav-btn__icon {
   font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+/* Largura fixa: o texto não quebra em outras linhas enquanto o menu abre/recolhe */
+.nav-btn__label {
+  width: 136px;
+  flex-shrink: 0;
 }
 
 .nav-btn:hover,
@@ -138,6 +160,98 @@ img {
   text-align: center;
 }
 
+/* Botões do menu: recolher (computador) e fechar (celular) */
+.sidebar__collapse,
+.sidebar__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  font-size: 1rem;
+  color: var(--sand);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+.sidebar__collapse:hover,
+.sidebar__close:hover {
+  background-color: var(--sunset-orange);
+}
+
+.sidebar__collapse:focus-visible,
+.sidebar__close:focus-visible,
+.topbar__menu:focus-visible {
+  outline: 2px solid var(--sand);
+  outline-offset: 2px;
+}
+
+.sidebar__chevron {
+  width: 9px;
+  height: 9px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateX(2px) rotate(45deg);
+}
+
+/* Só aparecem no celular (ver "Responsivo") */
+.sidebar__close,
+.topbar,
+.menu-overlay {
+  display: none;
+}
+
+/* Menu recolhido no computador: só os ícones.
+   A classe .menu-collapsed é ligada/desligada em js/menu.js. */
+@media (min-width: 781px) {
+  .menu-collapsed .sidebar {
+    width: var(--sidebar-w-collapsed);
+    padding: 12px 14px 40px;
+    gap: 24px;
+  }
+
+  .menu-collapsed .sidebar__collapse {
+    position: static;
+  }
+
+  .menu-collapsed .sidebar__chevron {
+    transform: translateX(-2px) rotate(-135deg);
+  }
+
+  .menu-collapsed .sidebar__logo {
+    width: 52px;
+    height: 52px;
+    box-shadow: 0 0 0 2px var(--sand-dim);
+  }
+
+  .menu-collapsed .nav-btn {
+    justify-content: center;
+    padding: 14px 0;
+  }
+
+  /* O texto continua disponível para leitores de tela, só não aparece */
+  .menu-collapsed .nav-btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .menu-collapsed .sidebar__footer {
+    display: none;
+  }
+}
+
 /* ---------------------------------------------------------
    Painel principal
 --------------------------------------------------------- */
@@ -145,7 +259,9 @@ img {
 .main {
   flex: 1;
   position: relative;
-  min-height: 100vh;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
   background-image:
     linear-gradient(180deg, rgba(18, 36, 43, 0.55) 0%, rgba(18, 36, 43, 0.82) 78%),
     url('assets/background.jpg');
@@ -195,10 +311,10 @@ img {
   font-family: 'Nunito Sans', sans-serif;
   font-weight: 600;
   font-size: clamp(1.05rem, 1.6vw, 1.3rem);
-  border-left: 3px solid var(--sunset-orange);
-  padding: 10px;
   color: var(--white);
   margin: 0 0 48px;
+  border-left: 3px var(--sunset-orange) solid;
+  padding-left: 14px;
 }
 
 .page-title {
@@ -308,47 +424,137 @@ img {
 --------------------------------------------------------- */
 
 @media (max-width: 780px) {
+  /* Celular: cabeçalho com as 3 barrinhas no canto superior esquerdo.
+     O menu vira uma gaveta que desliza da esquerda por cima da página.
+     A classe .menu-open é ligada/desligada em js/menu.js. */
   .app {
     flex-direction: column;
   }
 
-  .sidebar {
-    width: 100%;
-    flex-direction: row;
+  /* Cabeçalho */
+  .topbar {
+    flex-shrink: 0;
+    display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 16px 18px;
-    gap: 16px;
+    gap: 12px;
+    padding: 8px 12px;
+    background: linear-gradient(180deg, var(--night) 0%, var(--lagoon-dark) 100%);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .topbar__menu {
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: var(--sand);
+    background: transparent;
+    border: 0;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+
+  .topbar__bars,
+  .topbar__bars::before,
+  .topbar__bars::after {
+    display: block;
+    width: 24px;
+    height: 3px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+
+  .topbar__bars {
+    position: relative;
+  }
+
+  .topbar__bars::before,
+  .topbar__bars::after {
+    content: '';
+    position: absolute;
+    left: 0;
+  }
+
+  .topbar__bars::before { top: -8px; }
+  .topbar__bars::after { top: 8px; }
+
+  .topbar__logo {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
+    box-shadow: 0 0 0 2px var(--sand-dim);
+  }
+
+  .topbar__name {
+    font-family: 'Baloo 2', sans-serif;
+    font-weight: 700;
+    font-size: 1.15rem;
+    color: var(--sand);
+  }
+
+  /* Gaveta (z-index acima dos controles do mapa, que vão até 1000) */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2001;
+    width: min(280px, 84vw);
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    gap: 28px;
+    transform: translateX(-100%);
+    visibility: hidden; /* fechada, não recebe foco do teclado */
+    transition: transform 0.3s ease, visibility 0.3s;
+  }
+
+  .menu-open .sidebar {
+    transform: none;
+    visibility: visible;
+    box-shadow: 8px 0 30px rgba(0, 0, 0, 0.45);
   }
 
   .sidebar__logo {
-    width: 56px;
-    height: 56px;
-  }
-
-  .sidebar__nav {
-    flex-direction: row;
-    flex: 1;
-    justify-content: flex-end;
-    gap: 8px;
-  }
-
-  .nav-btn {
-    width: auto;
-    padding: 10px 14px;
-    font-size: 0.88rem;
+    width: 96px;
+    height: 96px;
   }
 
   .nav-btn__label {
+    width: auto;
+    flex-shrink: 1;
+  }
+
+  .sidebar__collapse {
     display: none;
   }
 
-  .sidebar__footer {
-    display: none;
+  .sidebar__close {
+    display: flex;
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Fundo escurecido: tocar nele fecha o menu */
+  .menu-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s ease, visibility 0.3s;
+  }
+
+  .menu-open .menu-overlay {
+    opacity: 1;
+    visibility: visible;
   }
 
   .page-content {
-    padding: 40px 20px 60px;
+    padding: 32px 20px 48px;
   }
 }
 
@@ -356,6 +562,8 @@ img {
 @media (prefers-reduced-motion: reduce) {
   .page-content,
   .attraction-card,
+  .sidebar,
+  .menu-overlay,
   .nav-btn {
     animation: none !important;
     transition: none !important;

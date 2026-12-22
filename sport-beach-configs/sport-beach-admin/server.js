@@ -315,7 +315,7 @@ app.use((err, req, res, next) => {
 db.initDb()
   .then(() => {
     app.listen(PORT, () => {
-    console.log(`Spot Beach rodando em http://localhost:${PORT}`);
+    console.log(`Sport Beach rodando em http://localhost:${PORT}`);
     console.log(`Painel do admin em http://localhost:${PORT}/admin/admin.html`);
     });
   })

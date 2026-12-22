@@ -21,7 +21,7 @@ function getPool() {
       waitForConnections: true,
       connectionLimit: 5,
       charset: 'utf8mb4',
-      dateStrings: true // colunas DATE voltam como 'AAAA-MM-DD' (texto), não como objeto Date
+      dateStrings: true 
     });
   }
   return pool;
