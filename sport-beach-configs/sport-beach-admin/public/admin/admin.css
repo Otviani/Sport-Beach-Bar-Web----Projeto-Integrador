@@ -141,6 +141,15 @@ body {
   width: 100%;
 }
 
+.login-card .form-error {
+  color: #b3361b; /* mais escuro: o fundo aqui é claro */
+}
+
+.login-card .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* ---------------------------------------------------------
    Painel principal
 --------------------------------------------------------- */

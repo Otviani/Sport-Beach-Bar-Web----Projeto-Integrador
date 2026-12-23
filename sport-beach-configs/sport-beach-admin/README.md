@@ -41,7 +41,7 @@ Isso vai imprimir uma linha assim:
 ADMIN_PASSWORD_HASH=$2a$10$....
 ```
 
-1. Copie o arquivo `.env.example` e renomeie a cópia para `.env`.
+1. Copie o arquivo `.env.example`, preencha os dados do MySQL (`DB_*`) e renomeie a cópia para `.env`.
 2. Cole a linha `ADMIN_PASSWORD_HASH=...` gerada no `.env`, substituindo a que
    já está lá (vazia).
 3. Troque também `SESSION_SECRET` por qualquer frase longa e aleatória.
@@ -53,7 +53,16 @@ npm start
 ```
 
 O site fica em: **http://localhost:3000**
-O painel do administrador fica em: **http://localhost:3000/admin/admin.html**
+O painel do administrador fica em: **http://localhost:3000/painel_admin**
+
+Durante o desenvolvimento, use `npm run dev`: o servidor reinicia sozinho a
+cada alteração no código.
+
+**Segurança do painel:**
+
+- Depois de 10 senhas erradas, é preciso esperar 30 segundos para tentar de novo.
+- Sem uso por 10 minutos, o painel volta para a tela de login. Para mudar o
+  tempo, defina `ADMIN_IDLE_MINUTES` no `.env`.
 
 > ⚠️ **Importante:** se a porta 3000 já estiver sendo usada por outro
 > programa/projeto no seu computador (por exemplo, algo que já estava
