@@ -4,7 +4,8 @@
   "description": "Backend do site do Spot Beach Bar, com painel de administrador para shows e cardápio.",
   "main": "server.js",
   "scripts": {
-    "start": "node --watch server.js",
+    "start": "node server.js",
+    "dev": "node --watch server.js",
     "set-admin-password": "node scripts/set-admin-password.js"
   },
   "dependencies": {

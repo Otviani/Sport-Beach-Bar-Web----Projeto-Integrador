@@ -22,17 +22,119 @@ function formatDateBR(iso) {
 // -----------------------------------------------------------
 async function checkSession() {
   const res = await fetch('/api/admin/session');
-  const { isAdmin } = await res.json();
+  const { isAdmin, idleMinutes } = await res.json();
   if (isAdmin) {
+    startIdleWatch(idleMinutes);
     showAdmin();
   } else {
     showLogin();
   }
 }
 
-function showLogin() {
+function showLogin(message = '') {
+  stopIdleWatch();
   loginScreen.classList.remove('hidden');
   adminScreen.classList.add('hidden');
+  document.getElementById('login-error').textContent = message;
+}
+
+// fetch das rotas protegidas: se a sessão acabou no servidor, volta para o login
+async function adminFetch(url, options) {
+  const res = await fetch(url, options);
+  if (res.status === 401) showLogin('Sua sessão expirou. Entre novamente.');
+  return res;
+}
+
+// -----------------------------------------------------------
+// Inatividade: sem uso pelo tempo definido no servidor, volta para o login.
+// O horário do último uso fica no localStorage para valer entre abas do painel.
+// -----------------------------------------------------------
+const ACTIVITY_KEY = 'adminUltimaAtividade';
+const PING_INTERVAL_MS = 60 * 1000;
+let idleLimitMs = 0;
+let idleTimer = null; // só existe com o painel aberto
+let lastActivity = 0;
+let lastPing = 0;
+
+function readLastActivity() {
+  try {
+    return Math.max(lastActivity, Number(localStorage.getItem(ACTIVITY_KEY)) || 0);
+  } catch (e) {
+    return lastActivity;
+  }
+}
+
+function saveActivity() {
+  lastActivity = Date.now();
+  try { localStorage.setItem(ACTIVITY_KEY, String(lastActivity)); } catch (e) { /* ignora */ }
+}
+
+function startIdleWatch(idleMinutes) {
+  stopIdleWatch();
+  idleLimitMs = idleMinutes * 60 * 1000;
+  lastPing = Date.now();
+  saveActivity();
+  idleTimer = setInterval(checkIdle, 5000);
+}
+
+function stopIdleWatch() {
+  clearInterval(idleTimer);
+  idleTimer = null;
+}
+
+// Devolve true se o painel foi encerrado por inatividade
+function checkIdle() {
+  if (!idleTimer || Date.now() - readLastActivity() < idleLimitMs) return false;
+  showLogin('Você saiu por inatividade. Entre novamente.');
+  fetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
+  return true;
+}
+
+function onActivity() {
+  // Confere antes de renovar: ao voltar com o computador suspenso, o prazo já pode ter passado
+  if (!idleTimer || checkIdle()) return;
+  if (Date.now() - lastActivity > 1000) saveActivity();
+
+  // Avisa o servidor (no máximo 1 vez por minuto) para a sessão não acabar durante o uso
+  if (Date.now() - lastPing > PING_INTERVAL_MS) {
+    lastPing = Date.now();
+    fetch('/api/admin/session')
+      .then((res) => res.json())
+      .then(({ isAdmin }) => {
+        if (!isAdmin && idleTimer) showLogin('Sua sessão expirou. Entre novamente.');
+      })
+      .catch(() => {});
+  }
+}
+
+['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'scroll'].forEach((type) => {
+  window.addEventListener(type, onActivity, { capture: true, passive: true });
+});
+document.addEventListener('visibilitychange', checkIdle);
+
+// Bloqueio por excesso de tentativas: mostra a contagem e trava o botão
+let lockTimer = null;
+
+function startLoginLock(seconds) {
+  const button = document.querySelector('#login-form button[type="submit"]');
+  const errorEl = document.getElementById('login-error');
+  const until = Date.now() + seconds * 1000;
+  clearInterval(lockTimer);
+  button.disabled = true;
+
+  function tick() {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    if (left > 0) {
+      errorEl.textContent = `Muitas tentativas. Tente de novo em ${left} s.`;
+      return;
+    }
+    clearInterval(lockTimer);
+    button.disabled = false;
+    errorEl.textContent = '';
+  }
+
+  tick();
+  lockTimer = setInterval(tick, 500);
 }
 
 function showAdmin() {
@@ -61,11 +163,16 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
       body: JSON.stringify({ password })
     });
     const data = await res.json();
+    if (res.status === 429) {
+      startLoginLock(data.retryAfter);
+      return;
+    }
     if (!res.ok) {
       errorEl.textContent = data.error || 'Não foi possível entrar.';
       return;
     }
     document.getElementById('password').value = '';
+    startIdleWatch(data.idleMinutes);
     showAdmin();
   } catch (err) {
     errorEl.textContent = 'Erro de conexão com o servidor.';
@@ -135,7 +242,7 @@ async function loadShows() {
   list.querySelectorAll('[data-delete-show]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!confirm('Excluir este show? Essa ação não pode ser desfeita.')) return;
-      await fetch(`/api/admin/shows/${btn.dataset.deleteShow}`, { method: 'DELETE' });
+      await adminFetch(`/api/admin/shows/${btn.dataset.deleteShow}`, { method: 'DELETE' });
       loadShows();
     });
   });
@@ -177,7 +284,7 @@ showForm.addEventListener('submit', async (e) => {
   const url = id ? `/api/admin/shows/${id}` : '/api/admin/shows';
   const method = id ? 'PUT' : 'POST';
 
-  const res = await fetch(url, { method, body: formData });
+  const res = await adminFetch(url, { method, body: formData });
   const data = await res.json();
 
   if (!res.ok) {
@@ -237,7 +344,7 @@ function setupItemForm(category) {
     const url = id ? `/api/admin/items/${id}` : '/api/admin/items';
     const method = id ? 'PUT' : 'POST';
 
-    const res = await fetch(url, { method, body: formData });
+    const res = await adminFetch(url, { method, body: formData });
     const data = await res.json();
 
     if (!res.ok) {
@@ -306,7 +413,7 @@ async function loadItems(category, listId) {
   list.querySelectorAll('[data-delete-item]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!confirm('Excluir este item? Essa ação não pode ser desfeita.')) return;
-      await fetch(`/api/admin/items/${btn.dataset.deleteItem}`, { method: 'DELETE' });
+      await adminFetch(`/api/admin/items/${btn.dataset.deleteItem}`, { method: 'DELETE' });
       loadItems(category, listId);
     });
   });
@@ -392,7 +499,7 @@ courtForm.addEventListener('submit', async (e) => {
   errorEl.textContent = '';
   successEl.textContent = '';
 
-  const res = await fetch('/api/admin/court', {
+  const res = await adminFetch('/api/admin/court', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ length: courtState.length, width: courtState.width })
@@ -438,7 +545,7 @@ async function loadSportsAdmin() {
   list.querySelectorAll('[data-remove-sport]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (!confirm('Remover este esporte? Essa ação não pode ser desfeita.')) return;
-      await fetch(`/api/admin/sports/${btn.dataset.removeSport}`, { method: 'DELETE' });
+      await adminFetch(`/api/admin/sports/${btn.dataset.removeSport}`, { method: 'DELETE' });
       loadSportsAdmin();
     });
   });
@@ -449,7 +556,7 @@ sportForm.addEventListener('submit', async (e) => {
   const errorEl = document.getElementById('sport-form-error');
   errorEl.textContent = '';
 
-  const res = await fetch('/api/admin/sports', {
+  const res = await adminFetch('/api/admin/sports', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -499,7 +606,7 @@ locationForm.addEventListener('submit', async (e) => {
     description: document.getElementById('location-description').value
   };
 
-  const res = await fetch('/api/admin/location', {
+  const res = await adminFetch('/api/admin/location', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)

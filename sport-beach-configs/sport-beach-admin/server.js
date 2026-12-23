@@ -14,6 +14,17 @@ const db = require('./db');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Painel sem uso por este tempo (em minutos) volta para a tela de login.
+const ADMIN_IDLE_MINUTES = Number(process.env.ADMIN_IDLE_MINUTES) > 0
+  ? Number(process.env.ADMIN_IDLE_MINUTES)
+  : 10;
+
+// Sem SESSION_SECRET no .env, usa um segredo aleatório a cada inicialização.
+// Nunca um valor fixo no código: quem o conhecesse poderia forjar o cookie de sessão.
+if (!process.env.SESSION_SECRET) {
+  console.warn('SESSION_SECRET não definido no .env: o login do painel será perdido ao reiniciar o servidor.');
+}
+
 // Onde as imagens enviadas ficam salvas. Por padrão, a pasta "uploads" do projeto,
 // mas dá para apontar para outro lugar com UPLOADS_DIR no .env.
 const UPLOADS_DIR = process.env.UPLOADS_DIR
@@ -30,16 +41,22 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
 app.use(session({
-  secret: process.env.SESSION_SECRET || 'troque-este-segredo-no-.env',
+  secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
+  rolling: true, // cada acesso renova o prazo da sessão
   cookie: {
-    maxAge: 1000 * 60 * 60 * 4, // sessão dura 4h
+    // Quem controla a inatividade na tela é o admin.js; aqui o servidor garante
+    // o mesmo limite, com 1 minuto de folga por causa do intervalo entre os avisos do painel.
+    maxAge: (ADMIN_IDLE_MINUTES + 1) * 60 * 1000,
     httpOnly: true,
     sameSite: 'lax',
     secure: 'auto' // cookie "seguro" só quando o acesso é por HTTPS
   }
 }));
+
+// Endereço curto do painel
+app.get(['/painel_admin', '/admin'], (req, res) => res.redirect('/admin/admin.html'));
 
 app.use('/uploads', express.static(UPLOADS_DIR));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -52,14 +69,35 @@ function todayBR() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 }
 
+// Garante que o valor recebido é texto. Um objeto ou lista no lugar do texto
+// alteraria a consulta SQL montada pelo mysql2.
+function text(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+const CATEGORIES = ['espaco', 'quadra', 'prato', 'bebida'];
+
+function isValidDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
 // ---------------------------------------------------------------
 // Upload de imagens
 // ---------------------------------------------------------------
+const IMAGE_EXTENSIONS = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif'
+};
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOADS_DIR),
   filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${crypto.randomUUID()}${ext}`);
+    // A extensão vem do tipo aceito, não do nome enviado (evita salvar um .html, por exemplo)
+    cb(null, `${crypto.randomUUID()}${IMAGE_EXTENSIONS[file.mimetype]}`);
   }
 });
 
@@ -67,7 +105,7 @@ const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
   fileFilter: (req, file, cb) => {
-    const ok = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mimetype);
+    const ok = Object.hasOwn(IMAGE_EXTENSIONS, file.mimetype);
     cb(ok ? null : new Error('Formato de imagem não suportado'), ok);
   }
 });
@@ -78,6 +116,14 @@ function deleteUploadedFile(imagePath) {
   fs.unlink(filePath, () => {}); // ignora erro se o arquivo já não existir
 }
 
+// Recebe a imagem do formulário e, se o pedido falhar, descarta o arquivo já salvo
+function uploadImage(req, res, next) {
+  res.on('finish', () => {
+    if (res.statusCode >= 400 && req.file) deleteUploadedFile(req.file.filename);
+  });
+  upload.single('image')(req, res, next);
+}
+
 // ---------------------------------------------------------------
 // Autenticação do admin
 // ---------------------------------------------------------------
@@ -86,27 +132,82 @@ function requireAdmin(req, res, next) {
   return res.status(401).json({ error: 'Não autenticado' });
 }
 
-app.post('/api/admin/login', (req, res) => {
-  const { password } = req.body;
+// Limite de tentativas de senha, contado por endereço IP
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_LOCK_MS = 30 * 1000;
+const LOGIN_FORGET_MS = 15 * 60 * 1000; // sem novas tentativas, a contagem zera
+const loginAttempts = new Map(); // ip -> { count, lockedUntil, last }
+
+setInterval(() => {
+  for (const [ip, a] of loginAttempts) {
+    if (Date.now() - a.last > LOGIN_FORGET_MS) loginAttempts.delete(ip);
+  }
+}, 60 * 1000).unref();
+
+function sendLocked(res, attempt) {
+  const retryAfter = Math.ceil((attempt.lockedUntil - Date.now()) / 1000);
+  res.set('Retry-After', String(retryAfter));
+  res.status(429).json({
+    error: `Muitas tentativas. Aguarde ${retryAfter} segundos para tentar de novo.`,
+    retryAfter
+  });
+}
+
+app.post('/api/admin/login', asyncHandler(async (req, res) => {
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
   const hash = process.env.ADMIN_PASSWORD_HASH;
 
   if (!hash) {
     return res.status(500).json({ error: 'Senha do admin não configurada no servidor (.env)' });
   }
-  if (!password || !bcrypt.compareSync(password, hash)) {
-    return res.status(401).json({ error: 'Senha incorreta' });
+
+  let attempt = loginAttempts.get(req.ip);
+  if (attempt && attempt.lockedUntil > Date.now()) return sendLocked(res, attempt);
+
+  const expired = attempt && (attempt.lockedUntil || Date.now() - attempt.last > LOGIN_FORGET_MS);
+  if (!attempt || expired) {
+    attempt = { count: 0, lockedUntil: 0, last: 0 };
+    loginAttempts.set(req.ip, attempt);
   }
 
+  // Conta antes de conferir a senha: várias tentativas simultâneas não furam o limite
+  attempt.count += 1;
+  attempt.last = Date.now();
+  if (attempt.count >= LOGIN_MAX_ATTEMPTS) attempt.lockedUntil = Date.now() + LOGIN_LOCK_MS;
+
+  if (!password || !(await bcrypt.compare(password, hash))) {
+    if (attempt.lockedUntil) return sendLocked(res, attempt);
+    const left = LOGIN_MAX_ATTEMPTS - attempt.count;
+    return res.status(401).json({
+      error: left > 3
+        ? 'Senha incorreta.'
+        : `Senha incorreta. ${left === 1 ? 'Resta 1 tentativa' : `Restam ${left} tentativas`}.`
+    });
+  }
+
+  loginAttempts.delete(req.ip);
+
+  // Nova sessão a cada login
+  await new Promise((resolve, reject) => {
+    req.session.regenerate((err) => (err ? reject(err) : resolve()));
+  });
   req.session.isAdmin = true;
-  res.json({ ok: true });
-});
+  res.json({ ok: true, idleMinutes: ADMIN_IDLE_MINUTES });
+}));
 
 app.post('/api/admin/logout', (req, res) => {
-  req.session.destroy(() => res.json({ ok: true }));
+  req.session.destroy(() => {
+    res.clearCookie('connect.sid');
+    res.json({ ok: true });
+  });
 });
 
+// Também é chamada pelo painel, enquanto há uso, para renovar a sessão
 app.get('/api/admin/session', (req, res) => {
-  res.json({ isAdmin: !!(req.session && req.session.isAdmin) });
+  res.json({
+    isAdmin: !!(req.session && req.session.isAdmin),
+    idleMinutes: ADMIN_IDLE_MINUTES
+  });
 });
 
 // ---------------------------------------------------------------
@@ -127,10 +228,12 @@ app.get('/api/shows', asyncHandler(async (req, res) => {
   res.json({ upcoming, past });
 }));
 
-app.post('/api/admin/shows', requireAdmin, upload.single('image'), asyncHandler(async (req, res) => {
-  const { title, artist, date } = req.body;
-  if (!title || !artist || !date) {
-    return res.status(400).json({ error: 'Preencha nome do evento, artista e data.' });
+app.post('/api/admin/shows', requireAdmin, uploadImage, asyncHandler(async (req, res) => {
+  const title = text(req.body.title);
+  const artist = text(req.body.artist);
+  const date = text(req.body.date);
+  if (!title || !artist || !isValidDate(date)) {
+    return res.status(400).json({ error: 'Preencha nome do evento, artista e uma data válida.' });
   }
 
   const show = await db.createShow({
@@ -144,21 +247,26 @@ app.post('/api/admin/shows', requireAdmin, upload.single('image'), asyncHandler(
   res.status(201).json(show);
 }));
 
-app.put('/api/admin/shows/:id', requireAdmin, upload.single('image'), asyncHandler(async (req, res) => {
+app.put('/api/admin/shows/:id', requireAdmin, uploadImage, asyncHandler(async (req, res) => {
   const show = await db.getShowById(req.params.id);
   if (!show) return res.status(404).json({ error: 'Show não encontrado.' });
 
-  const { title, artist, date } = req.body;
+  const title = text(req.body.title);
+  const artist = text(req.body.artist);
+  const date = text(req.body.date);
+  if (date && !isValidDate(date)) {
+    return res.status(400).json({ error: 'Informe uma data válida.' });
+  }
   if (title) show.title = title;
   if (artist) show.artist = artist;
   if (date) show.date = date;
 
-  if (req.file) {
-    deleteUploadedFile(show.image);
-    show.image = `/uploads/${req.file.filename}`;
-  }
+  const oldImage = show.image;
+  if (req.file) show.image = `/uploads/${req.file.filename}`;
 
-  res.json(await db.updateShow(show));
+  const updated = await db.updateShow(show);
+  if (req.file) deleteUploadedFile(oldImage); // só apaga a antiga depois de salvar
+  res.json(updated);
 }));
 
 app.delete('/api/admin/shows/:id', requireAdmin, asyncHandler(async (req, res) => {
@@ -175,12 +283,17 @@ app.delete('/api/admin/shows/:id', requireAdmin, asyncHandler(async (req, res) =
 // (público: listar / admin: criar, editar, excluir)
 // ---------------------------------------------------------------
 app.get('/api/items', asyncHandler(async (req, res) => {
-  res.json(await db.getItems(req.query.category));
+  const { category } = req.query;
+  if (category !== undefined && !CATEGORIES.includes(category)) {
+    return res.status(400).json({ error: 'Categoria inválida.' });
+  }
+  res.json(await db.getItems(category));
 }));
 
-app.post('/api/admin/items', requireAdmin, upload.single('image'), asyncHandler(async (req, res) => {
-  const { category, name, description, price } = req.body;
-  if (!category || !name) {
+app.post('/api/admin/items', requireAdmin, uploadImage, asyncHandler(async (req, res) => {
+  const { category } = req.body;
+  const name = text(req.body.name);
+  if (!CATEGORIES.includes(category) || !name) {
     return res.status(400).json({ error: 'Preencha categoria e nome.' });
   }
 
@@ -188,30 +301,33 @@ app.post('/api/admin/items', requireAdmin, upload.single('image'), asyncHandler(
     id: crypto.randomUUID(),
     category,
     name,
-    description: description || '',
-    price: price || '',
+    description: text(req.body.description),
+    price: text(req.body.price),
     image: req.file ? `/uploads/${req.file.filename}` : null
   });
 
   res.status(201).json(item);
 }));
 
-app.put('/api/admin/items/:id', requireAdmin, upload.single('image'), asyncHandler(async (req, res) => {
+app.put('/api/admin/items/:id', requireAdmin, uploadImage, asyncHandler(async (req, res) => {
   const item = await db.getItemById(req.params.id);
   if (!item) return res.status(404).json({ error: 'Item não encontrado.' });
 
   const { name, description, price, category } = req.body;
-  if (name) item.name = name;
-  if (description !== undefined) item.description = description;
-  if (price !== undefined) item.price = price;
+  if (category !== undefined && !CATEGORIES.includes(category)) {
+    return res.status(400).json({ error: 'Categoria inválida.' });
+  }
+  if (text(name)) item.name = text(name);
+  if (description !== undefined) item.description = text(description);
+  if (price !== undefined) item.price = text(price);
   if (category) item.category = category;
 
-  if (req.file) {
-    deleteUploadedFile(item.image);
-    item.image = `/uploads/${req.file.filename}`;
-  }
+  const oldImage = item.image;
+  if (req.file) item.image = `/uploads/${req.file.filename}`;
 
-  res.json(await db.updateItem(item));
+  const updated = await db.updateItem(item);
+  if (req.file) deleteUploadedFile(oldImage); // só apaga a antiga depois de salvar
+  res.json(updated);
 }));
 
 app.delete('/api/admin/items/:id', requireAdmin, asyncHandler(async (req, res) => {
@@ -282,11 +398,12 @@ app.get('/api/location', asyncHandler(async (req, res) => {
 }));
 
 app.put('/api/admin/location', requireAdmin, asyncHandler(async (req, res) => {
-  const { address, lat, lng, description } = req.body;
-  const latNum = Number(lat);
-  const lngNum = Number(lng);
+  const address = text(req.body.address);
+  // String(...) || NaN: campo vazio é inválido (Number('') viraria 0)
+  const latNum = Number(String(req.body.lat ?? '').trim() || NaN);
+  const lngNum = Number(String(req.body.lng ?? '').trim() || NaN);
 
-  if (!address || Number.isNaN(latNum) || Number.isNaN(lngNum)) {
+  if (!address || !(Math.abs(latNum) <= 90) || !(Math.abs(lngNum) <= 180)) {
     return res.status(400).json({ error: 'Preencha endereço e coordenadas válidas.' });
   }
 
@@ -294,14 +411,26 @@ app.put('/api/admin/location', requireAdmin, asyncHandler(async (req, res) => {
     address,
     lat: latNum,
     lng: lngNum,
-    description: description || ''
+    description: text(req.body.description)
   }));
 }));
+
+// Rota de API que não existe responde em JSON, como as demais
+app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrada.' }));
 
 // ---------------------------------------------------------------
 // Tratamento de erros (deve ficar depois de todas as rotas)
 // ---------------------------------------------------------------
 app.use((err, req, res, next) => {
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({ error: 'A imagem deve ter no máximo 5 MB.' });
+  }
+  if (err.code === 'ER_DATA_TOO_LONG') {
+    return res.status(400).json({ error: 'Um dos textos é longo demais. Reduza e tente de novo.' });
+  }
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Dados enviados em formato inválido.' });
+  }
   if (err instanceof multer.MulterError || err.message === 'Formato de imagem não suportado') {
     return res.status(400).json({ error: err.message });
   }
@@ -315,8 +444,8 @@ app.use((err, req, res, next) => {
 db.initDb()
   .then(() => {
     app.listen(PORT, () => {
-    console.log(`Sport Beach rodando em http://localhost:${PORT}`);
-    console.log(`Painel do admin em http://localhost:${PORT}/admin/admin.html`);
+      console.log(`Sport Beach rodando em http://localhost:${PORT}`);
+      console.log(`Painel do admin em http://localhost:${PORT}/painel_admin`);
     });
   })
   .catch((err) => {

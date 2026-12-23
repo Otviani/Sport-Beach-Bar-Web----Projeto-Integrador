@@ -21,7 +21,9 @@ function getPool() {
       waitForConnections: true,
       connectionLimit: 5,
       charset: 'utf8mb4',
-      dateStrings: true 
+      dateStrings: true,
+      // Bancos em nuvem (ex.: TiDB Cloud) exigem conexão segura: use DB_SSL=true no .env
+      ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2' } : undefined
     });
   }
   return pool;
